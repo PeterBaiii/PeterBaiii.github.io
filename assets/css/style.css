@@ -84,7 +84,7 @@
   --cosmos-label: rgba(151, 163, 175, 0.8);
   --cosmos-star-strength: 1.7;
   --cosmos-glow: 0.5;
-  --cosmos-haze: 0.13;
+  --cosmos-haze: 0.15;
   --cosmos-night: 0.18;
 }
 }
@@ -283,7 +283,26 @@ section {
 }
 
 /* Background-only view: fade out the page and the navbar, but keep the theme
-   button in place so the background can be seen by day or by night. */
+   button in place so the background can be seen by day or by night. The page
+   cannot scroll, and dragging turns the view instead (cosmos.js). */
+@media screen {
+  .cosmos-only {
+    overflow: hidden;
+    cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .cosmos-only,
+  .cosmos-only body {
+    touch-action: none;
+  }
+
+  .cosmos-dragging {
+    cursor: grabbing;
+  }
+}
+
 .navbar {
   transition: background-color 0.3s var(--ease), border-color 0.3s var(--ease);
 }

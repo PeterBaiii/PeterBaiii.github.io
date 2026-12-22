@@ -1,16 +1,19 @@
 // Background orrery: a slow solar system (Pluto included) drawn behind the
-// page, plus a button that hides the page to show the whole background.
+// page, plus a button that hides the page to show the whole background, which
+// can then be dragged to look at it from another side.
 // Shown in the margins on desktop; a single still frame under
 // prefers-reduced-motion.
 //
-// Two stacked canvases: "sky" holds everything that stands still (Milky Way,
-// faint stars, orbits) and is drawn once; the one in the page holds what moves.
+// Three stacked canvases: "haze" (the Milky Way's glow, coarse, scaled up by
+// the browser) and "sky" (faint stars, orbits) are drawn again only when the
+// view changes; the one in the page holds what moves.
 (function () {
   var canvas = document.querySelector('.cosmos');
   if (!canvas || !canvas.getContext) return;
   var ctx = canvas.getContext('2d');
-  var sky = canvas.cloneNode(false);
-  var skyCtx = sky.getContext('2d');
+  var haze = canvas.cloneNode(false), hazeCtx = haze.getContext('2d');
+  var sky = canvas.cloneNode(false), skyCtx = sky.getContext('2d');
+  canvas.parentNode.insertBefore(haze, canvas);
   canvas.parentNode.insertBefore(sky, canvas);
   var root = document.documentElement;
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -117,6 +120,14 @@
   function channels(color) { return color.split(',').map(Number); } // "r, g, b"
   function mix(a, b, t) {
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  }
+  function onSphere(angle, z) {
+    var flat = Math.sqrt(1 - z * z);
+    return [flat * Math.cos(angle), flat * Math.sin(angle), z];
+  }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   }
   function makeCanvas(w, h) {
     var c = document.createElement('canvas');
@@ -245,21 +256,24 @@
 
   /* ---------- Spheres ---------- */
 
-  // Saturn's rings: opacity at a distance from the center, in planet radii.
-  var RING_OUTER = 2.27, RING_TILT = 0.31; // sine of the angle we see them at
-  function ringOpacity(r) {
-    return 0.28 * smooth(1.22, 1.3, r) * (1 - smooth(1.5, 1.54, r)) + // C ring
+  // Saturn's rings: opacity by distance from the center, in planet radii.
+  var RING_OUTER = 2.27, RING_STEPS = 200; // steps per radius
+  var RING = new Float32Array(3 * RING_STEPS);
+  for (var n = 0; n < RING.length; n++) {
+    var r = n / RING_STEPS;
+    RING[n] = 0.28 * smooth(1.22, 1.3, r) * (1 - smooth(1.5, 1.54, r)) + // C ring
       (0.82 + 0.14 * Math.sin(r * 47)) * smooth(1.5, 1.56, r) * (1 - smooth(1.93, 1.96, r)) + // B ring
       0.66 * smooth(2.02, 2.05, r) * (1 - smooth(2.23, RING_OUTER, r)); // A ring, past the Cassini division
   }
+  function ringOpacity(x, y, z) {
+    return RING[Math.round(Math.sqrt(x * x + y * y + z * z) * RING_STEPS)] || 0;
+  }
 
-  // Everything about a body's sprite that depends only on its size in device
-  // pixels, worked out once: for each pixel, where it falls on the sphere.
-  // Directions are x right, y up, z towards the viewer.
-  function buildSprite(p, dpr) {
+  // The part of a body's sprite that depends only on its size in device pixels:
+  // each pixel as a point on the sphere, x right, y up, z towards the viewer.
+  function buildSprite(p) {
     var radius = p.size * scale * dpr;
     if (p.sprite && p.sprite.radius === radius) return;
-    if (!p.map) p.map = paintMap(p);
     var half = Math.ceil(radius * (p.ring ? RING_OUTER : p.air ? 1.2 : 1)) + 1, w = half * 2;
     var s = p.sprite = {
       radius: radius, w: w, canvas: makeCanvas(w, w), cover: new Float32Array(w * w),
@@ -268,34 +282,37 @@
     };
     s.ctx = s.canvas.getContext('2d');
     s.image = s.ctx.createImageData(w, w);
-    // The axis, and the two directions that span the equator.
-    var cos = Math.sqrt(1 - RING_TILT * RING_TILT);
-    var ax = Math.sin(p.lean) * cos, ay = Math.cos(p.lean) * cos, az = RING_TILT;
-    var fx = -az * ax / cos, fy = -az * ay / cos, fz = cos;
-    var ex = ay * fz - az * fy, ey = az * fx - ax * fz, ez = ax * fy - ay * fx;
-    s.axis = [ax, ay, az];
     if (p.ring) s.ring = new Float32Array(w * w);
     for (var j = 0, k = 0; j < w; j++) {
       for (var i = 0; i < w; i++, k++) {
-        var x = (i + 0.5 - half) / radius, y = (half - j - 0.5) / radius;
-        var d = Math.sqrt(x * x + y * y);
-        if (s.ring) {
-          // Averaged down the pixel: the rings are thin when seen this flat.
-          for (var n = -2; n <= 2; n++) {
-            var yn = y + n / 5 / radius, zn = -(x * ax + yn * ay) / az;
-            s.ring[k] += ringOpacity(Math.sqrt(x * x + yn * yn + zn * zn)) / 5;
-          }
-        }
-        s.x[k] = x;
-        s.y[k] = y;
-        s.cover[k] = clamp((1 - d) * radius + 0.5);
-        if (!s.cover[k]) continue;
-        if (d > 1) { x /= d; y /= d; }
-        var z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
-        s.z[k] = z;
-        s.row[k] = Math.min(MAP_H - 1, Math.floor((0.5 - Math.asin(Math.max(-1, Math.min(1, x * ax + y * ay + z * az))) / Math.PI) * MAP_H));
-        s.lon[k] = (Math.atan2(x * ex + y * ey + z * ez, x * fx + y * fy + z * fz) / TAU + 1) * MAP_W;
+        var x = s.x[k] = (i + 0.5 - half) / radius, y = s.y[k] = (half - j - 0.5) / radius;
+        s.cover[k] = clamp((1 - Math.sqrt(x * x + y * y)) * radius + 0.5);
+        s.z[k] = Math.sqrt(Math.max(0, 1 - x * x - y * y));
       }
+    }
+  }
+
+  // The part that depends on the view: where each pixel falls on the map.
+  function orientSprite(p) {
+    var s = p.sprite, w = s.w;
+    var axis = s.axis = toCamera(p.axis), u = s.u = toCamera(p.u), v = s.v = toCamera(p.v);
+    // Rings seen edge-on would vanish; keep a sliver.
+    if (p.ring && Math.abs(axis[2]) < 0.06) axis[2] = axis[2] < 0 ? -0.06 : 0.06;
+    for (var k = 0; k < s.cover.length; k++) {
+      var x = s.x[k], y = s.y[k], z = s.z[k];
+      if (s.ring) {
+        // Averaged down the pixel: the rings are thin when seen flat.
+        var sum = 0;
+        for (var n = -2; n <= 2; n++) {
+          var yn = y + n / 5 / s.radius;
+          sum += ringOpacity(x, yn, (x * axis[0] + yn * axis[1]) / axis[2]);
+        }
+        s.ring[k] = sum / 5;
+      }
+      if (!s.cover[k]) continue;
+      var north = Math.max(-1, Math.min(1, x * axis[0] + y * axis[1] + z * axis[2]));
+      s.row[k] = Math.min(MAP_H - 1, Math.floor((0.5 - Math.asin(north) / Math.PI) * MAP_H));
+      s.lon[k] = (Math.atan2(x * v[0] + y * v[1] + z * v[2], x * u[0] + y * u[1] + z * u[2]) / TAU + 1) * MAP_W;
     }
   }
 
@@ -324,7 +341,7 @@
             var up = -(x * ax + y * ay + z * az) / sunHeight;
             if (up > 0) {
               var qx = x + up * lx, qy = y + up * ly, qz = z + up * lz;
-              day *= 1 - 0.65 * ringOpacity(Math.sqrt(qx * qx + qy * qy + qz * qz));
+              day *= 1 - 0.65 * ringOpacity(qx, qy, qz);
             }
           }
           shade = (NIGHT + (1 - NIGHT) * day) * (0.86 + 0.18 * z);
@@ -386,11 +403,13 @@
   /* ---------- Stars ---------- */
 
   // The brighter stars, which twinkle. Few are really bright, as in the sky;
-  // tint runs from 0 (blue) to 4 (orange), white being the most common.
-  var STARS = [];
+  // tint runs from 0 (blue) to 4 (orange), white being the most common. The
+  // first 160 have a place on the screen, in the view the page opens with; the
+  // others are all around, for when the view is turned.
+  var ON_SCREEN = 160, STARS = [];
   (function () {
     var random = seeded(20261108), more = seeded(1054);
-    for (var i = 0; i < 160; i++) {
+    for (var i = 0; i < ON_SCREEN * 10; i++) {
       var star = {
         x: random(), y: random(),
         r: 0.5 + random() * 0.9,
@@ -402,6 +421,7 @@
       star.r = star.r * 0.75 + star.bright * 0.9;
       star.alpha += star.bright * 0.35;
       star.tint = Math.min(4, Math.floor((more() + more()) * 2.5));
+      if (i >= ON_SCREEN) star.at = onSphere(star.x * TAU, star.y * 2 - 1);
       STARS.push(star);
     }
   })();
@@ -416,7 +436,7 @@
       if (gap && random() < 0.85) continue;
       ASTEROIDS.push({
         au: au, phase: random() * TAU, speed: TAU / (EARTH_PERIOD * Math.pow(au, 1.5 * 0.35)),
-        lift: (random() + random() - 1) * 0.05, // off the plane, as a share of the orbit
+        lift: (random() + random() - 1) * 0.06, // off the plane, as a share of the orbit
         r: 0.35 + 0.55 * Math.pow(random(), 3), alpha: 0.2 + random() * 0.4
       });
     }
@@ -463,13 +483,40 @@
     return c;
   }
 
-  /* ---------- Layout ---------- */
+  /* ---------- Layout and view ---------- */
 
-  // tilt: vertical squash of the orbital plane, as if viewed at an angle, so
-  // the orbits match the screen's shape (1 = seen from straight above).
-  var width = 0, height = 0, sunX = 0, sunY = 0, tilt = 1, scale = 1, starCount = 0;
-  var unit = 1, dpr = 1, corona = null, galaxy = null;
+  var width = 0, height = 0, sunX = 0, sunY = 0, halfW = 1, halfH = 1, dpr = 1;
+  var scale = 1, unit = 1, focal = 1, corona = null;
   var running = false, looping = false, lastFrame = 0;
+
+  // The scene has x and y in the plane of the orbits and z to its north. We
+  // look at the sun from an angle `pitch` above the plane, the scene being
+  // turned by `yaw`. "home" is the pitch the page opens with, chosen so that
+  // the orbits match the screen's shape.
+  var LOWEST = 0.1, HIGHEST = Math.PI / 2;
+  var yaw = 0, pitch = 1, home = 1;
+  var cosYaw = 1, sinYaw = 0, tilt = 1, cosPitch = 0; // tilt: sine of the pitch
+
+  // From the scene to x right, y up, z towards the viewer, and back (yaw 0).
+  function toCamera(p) {
+    var far = p[0] * sinYaw + p[1] * cosYaw;
+    return [p[0] * cosYaw - p[1] * sinYaw, far * tilt + p[2] * cosPitch, p[2] * tilt - far * cosPitch];
+  }
+  function toScene(p, angle) {
+    var sin = Math.sin(angle), cos = Math.cos(angle);
+    return [p[0], p[1] * sin - p[2] * cos, p[1] * cos + p[2] * sin];
+  }
+
+  // Axes of the planets, given as they look from 36 degrees up: leaning by
+  // `lean`, north end a little towards us. u and v span the equator.
+  PLANETS.concat(SUN).forEach(function (p) {
+    var sin = 0.31, cos = Math.sqrt(1 - sin * sin);
+    var axis = [Math.sin(p.lean) * cos, Math.cos(p.lean) * cos, sin];
+    var u = [-sin * axis[0] / cos, -sin * axis[1] / cos, cos];
+    p.axis = toScene(axis, 0.63);
+    p.u = toScene(u, 0.63);
+    p.v = toScene(cross(axis, u), 0.63);
+  });
 
   function layout() {
     dpr = window.devicePixelRatio || 1;
@@ -483,37 +530,48 @@
 
     var navbar = document.querySelector('.navbar');
     var top = navbar ? navbar.offsetHeight : 0;
-    sunX = width / 2;
-    sunY = top + (height - top) / 2;
+    sunX = halfW = width / 2;
+    halfH = (height - top) / 2;
+    sunY = top + halfH;
 
-    // Neptune's orbit spans most of the screen; the rest scale from it.
-    var halfW = width / 2, halfH = (height - top) / 2;
-    tilt = Math.min(1, Math.max(0.45, halfH / halfW));
-    var planeH = halfH / tilt; // screen half-height, measured in the orbital plane
-    var neptune = 0.8 * Math.min(halfW, planeH);
-    unit = neptune / Math.sqrt(30.1);
+    var atHome = !yaw && pitch === home;
+    home = Math.asin(Math.min(1, Math.max(0.45, halfH / halfW)));
+    if (atHome) pitch = home;
+    var planeH = halfH / Math.sin(home); // screen half-height, measured in the orbital plane
+    scale = Math.min(1.25, Math.max(0.6, 0.8 * Math.min(halfW, planeH) / 650));
+    PLANETS.concat(SUN).forEach(buildSprite);
+    corona = null;
     PLANETS.forEach(function (p) {
-      p.a = unit * Math.sqrt(p.au);
       // Point Pluto's aphelion at the lower-right corner, the roomiest
       // direction, so its whole orbit stays on screen.
       if (p.e) p.perihelion = Math.PI - Math.atan2(planeH, halfW);
     });
-    scale = Math.min(1.25, Math.max(0.6, neptune / 650));
-    PLANETS.concat(SUN).forEach(function (p) { buildSprite(p, dpr); });
-    corona = null;
-
-    starCount = Math.min(STARS.length, Math.round(width * height / 9000));
+    layoutSky();
+    setView();
   }
 
-  // Point on an orbit at eccentric anomaly E, projected onto the screen.
+  // Everything that follows from yaw and pitch.
+  function setView() {
+    cosYaw = Math.cos(yaw);
+    sinYaw = Math.sin(yaw);
+    tilt = Math.sin(pitch);
+    cosPitch = Math.cos(pitch);
+    // Neptune's orbit spans most of the screen; the rest scale from it.
+    unit = 0.8 * Math.min(halfW, halfH / tilt) / Math.sqrt(30.1);
+    PLANETS.forEach(function (p) { p.a = unit * Math.sqrt(p.au); });
+    PLANETS.concat(SUN).forEach(orientSprite);
+  }
+
+  // Point on an orbit at eccentric anomaly E: on the screen, and in the plane
+  // as we see it (right, far).
   function project(p, E) {
     var e = p.e || 0;
     var px = p.a * (Math.cos(E) - e);
     var py = p.a * Math.sqrt(1 - e * e) * Math.sin(E);
-    var w = p.perihelion || 0;
-    var x = px * Math.cos(w) - py * Math.sin(w);
-    var y = px * Math.sin(w) + py * Math.cos(w);
-    return { x: sunX + x, y: sunY - y * tilt };
+    var w = (p.perihelion || 0) + yaw;
+    var right = px * Math.cos(w) - py * Math.sin(w);
+    var far = px * Math.sin(w) + py * Math.cos(w);
+    return { x: sunX + right, y: sunY - far * tilt, right: right, far: far };
   }
 
   function position(p, t) {
@@ -525,77 +583,169 @@
     return project(p, E);
   }
 
-  // Unit vector from a planet to the sun, in the sprites' directions. The
-  // plane is seen from above at an angle, so planets on the near side of the
-  // sun show us more of their night side (toned down, so they stay visible).
+  // Unit vector from a planet to the sun, in the sprites' directions. Planets
+  // on the near side of the sun show us more of their night side (toned down,
+  // so they stay visible).
   function lightAt(pos) {
-    var x = sunX - pos.x, y = (pos.y - sunY) / tilt;
-    var r = Math.sqrt(x * x + y * y) || 1;
-    x /= r;
-    y /= r;
-    var z = -y * Math.sqrt(1 - tilt * tilt) * 0.55 + 0.1, l = Math.sqrt(x * x + y * y * tilt * tilt + z * z);
-    return [x / l, y * tilt / l, z / l];
+    var r = Math.sqrt(pos.right * pos.right + pos.far * pos.far) || 1;
+    var x = -pos.right / r, y = -pos.far / r * tilt, z = pos.far / r * cosPitch * 0.55 + 0.1;
+    var l = Math.sqrt(x * x + y * y + z * z);
+    return [x / l, y / l, z / l];
   }
 
-  /* ---------- The sky: drawn once per size and theme ---------- */
+  /* ---------- The sky: drawn when the view, size or theme changes ---------- */
 
-  // Milky Way on a coarse grid: brightness, and how close to its core.
-  function buildGalaxy() {
-    if (galaxy && galaxy.width === width && galaxy.height === height) return;
-    var cell = Math.max(width, height) / 256;
-    var w = Math.ceil(width / cell) + 1, h = Math.ceil(height / cell) + 1;
-    galaxy = { width: width, height: height, cell: cell, w: w, h: h, light: new Float32Array(w * h), core: new Float32Array(w * h) };
-    // The band runs corner to corner, so it shows on both sides of the page.
-    var length = Math.sqrt(width * width + height * height) / 2;
-    var cos = width / 2 / length, sin = height / 2 / length;
-    for (var j = 0, k = 0; j < h; j++) {
-      for (var i = 0; i < w; i++, k++) {
-        var x = (i * cell - width / 2) / length, y = (height / 2 - j * cell) / length;
-        var along = x * cos + y * sin, across = y * cos - x * sin;
-        across += 0.05 * Math.sin(along * 2.6 + 0.6) + 0.1 * (fbm(along * 3, across * 3, 3, 3) - 0.5);
-        var core = Math.exp(-Math.pow((along + 0.62) / 0.34, 2));
+  // The sky is a sphere around the scene, described by directions along the
+  // Milky Way: the first two axes lie in its plane, the third is its pole.
+  // Map of its glow, by longitude and latitude: brightness, and how close to
+  // the core.
+  var GLOW_W = 640, GLOW_H = 112, GLOW_TOP = 0.55; // latitude at the edges, radians
+  var glowLight = new Float32Array(GLOW_W * GLOW_H), glowCore = new Float32Array(GLOW_W * GLOW_H);
+  function paintGlow(from, to) {
+    for (var i = from; i < to; i++) {
+      var lon = ((i + 0.5) / GLOW_W - 0.5) * TAU, x = Math.cos(lon), y = Math.sin(lon);
+      var core = Math.exp(-Math.pow((lon * 1.07 + 0.62) / 0.34, 2));
+      for (var j = 0; j < GLOW_H; j++) {
+        var across = ((j + 0.5) / GLOW_H * 2 - 1) * GLOW_TOP * 1.07;
+        across += 0.05 * Math.sin(lon * 3 + 0.6) + 0.1 * (fbm(x * 3.2, y * 3.2, across * 3, 3) - 0.5);
         var spread = across / (0.13 + 0.07 * core);
         var band = Math.exp(-spread * spread);
         if (band < 0.004) continue;
-        var clouds = fbm(along * 7 + 9, across * 14, 1, 5);
+        var clouds = fbm(x * 7.5 + 9, y * 7.5, across * 14, 5);
         // Dust: dark filaments along the middle of the band.
-        var dust = smooth(0.44, 0.6, fbm(along * 8, across * 24 + 4, 5, 5)) * Math.exp(-Math.pow(spread / 0.6, 2));
-        galaxy.light[k] = band * (0.45 + 0.95 * smooth(0.2, 0.85, clouds)) * (0.62 + 0.6 * core) * (1 - 0.8 * dust);
-        galaxy.core[k] = core * band;
+        var dust = smooth(0.46, 0.55, fbm(x * 8.6, y * 8.6 + 4, across * 24, 5)) * Math.exp(-Math.pow(spread / 0.6, 2));
+        glowLight[j * GLOW_W + i] = band * (0.4 + 1.05 * smooth(0.3, 0.68, clouds)) * (0.62 + 0.6 * core) * (1 - 0.85 * dust);
+        glowCore[j * GLOW_W + i] = core * band;
       }
     }
   }
 
-  function drawGalaxy() {
-    buildGalaxy();
-    var w = galaxy.w, h = galaxy.h, c = makeCanvas(w, h), g = c.getContext('2d');
-    var image = g.createImageData(w, h), cool = channels(STAR_COOL), warm = channels(STAR_WARM);
-    for (var k = 0; k < w * h; k++) {
-      image.data.set(mix(cool, warm, 0.6 * galaxy.core[k]), k * 4);
-      image.data[k * 4 + 3] = 255 * Math.min(1, HAZE * galaxy.light[k]);
+  // Tens of thousands of faint stars, crowding into the Milky Way, in groups
+  // that look the same so they are quick to draw. Shuffled within a group:
+  // drawing the first part of each just thins them out.
+  var FAINT = [], FAINT_AREA = 2160000; // window area, in px, that shows them all
+  function scatterFaint() {
+    var random = seeded(1610);
+    for (var g = 0; g < 30; g++) {
+      var level = Math.floor(g / 5), dim = level < 4 ? (level + 0.5) / 4 * 0.93 : 0.95 + (level - 4) * 0.035;
+      FAINT.push({ tint: g % 5, alpha: 0.08 + 0.3 * Math.pow(dim, 3), r: level < 4 ? 0 : 0.45 + 9 * (dim - 0.93), at: [] });
     }
-    g.putImageData(image, 0, 0);
-    skyCtx.imageSmoothingQuality = 'high';
-    skyCtx.drawImage(c, 0, 0, w * galaxy.cell, h * galaxy.cell);
+    function add(at) {
+      var dim = random(), level = dim < 0.93 ? Math.floor(dim / 0.93 * 4) : dim < 0.965 ? 4 : 5;
+      FAINT[level * 5 + Math.floor(random() * 5)].at.push(at[0], at[1], at[2]);
+    }
+    for (var i = 0; i < 15000; i++) add(onSphere(random() * TAU, random() * 2 - 1));
+    for (i = 0; i < 300000; i++) {
+      var lon = random(), lat = random() + random() - 1; // more tries near the middle
+      var light = glowLight[Math.floor((lat * 0.5 / GLOW_TOP + 1) / 2 * GLOW_H) * GLOW_W + Math.floor(lon * GLOW_W)];
+      if (random() * (1 - Math.abs(lat)) < 0.6 * Math.pow(light, 1.6)) add(onSphere((lon - 0.5) * TAU, Math.sin(lat * 0.5)));
+    }
+    FAINT.forEach(function (group) { group.at = new Float32Array(group.at); });
   }
 
-  // Thousands of faint stars, crowding into the Milky Way.
-  function drawFaintStars() {
-    var random = seeded(1610), count = Math.min(90000, Math.round(width * height / 24));
-    for (var i = 0; i < count; i++) {
-      var x = random() * width, y = random() * height, chance = random(), dim = random(), tint = random();
-      var k = Math.round(y / galaxy.cell) * galaxy.w + Math.round(x / galaxy.cell);
-      if (chance > 0.018 + 0.6 * Math.pow(galaxy.light[k], 1.6)) continue;
-      skyCtx.globalAlpha = Math.min(1, STAR_STRENGTH * (0.08 + 0.3 * Math.pow(dim, 3)));
-      skyCtx.fillStyle = 'rgb(' + TINTS[Math.floor(tint * 5)] + ')';
-      if (dim < 0.93) {
-        skyCtx.fillRect(x, y, 0.7, 0.7); // too small for its shape to show
-        continue;
+  // The slow preparations, in small steps so the page never freezes.
+  var chores = PLANETS.concat(SUN).map(function (p) {
+    return function () { p.map = paintMap(p); };
+  });
+  [0, 1, 2, 3].forEach(function (part) {
+    chores.push(function () { paintGlow(part * GLOW_W / 4, (part + 1) * GLOW_W / 4); });
+  });
+  chores.push(scatterFaint);
+
+  // Stereographic picture of the sphere: its center is where we look, and the
+  // corners of the screen are some 50 degrees away.
+  var skyAxes = [], hazeDirections = null, starsShown = [];
+  function layoutSky() {
+    var diagonal = Math.sqrt(width * width + height * height) / 2;
+    focal = 1.072 * diagonal;
+    // The Milky Way runs corner to corner in the opening view, so it shows on
+    // both sides of the page.
+    var ahead = [0, 0, -1], along = [width / 2 / diagonal, height / 2 / diagonal, 0];
+    var axes = [ahead, along, cross(ahead, along)];
+    skyAxes = axes.map(function (axis) { return toScene(axis, home); });
+    // Directions, as seen by us, of the points of the coarse haze canvas.
+    var cell = Math.max(width, height) / 256;
+    haze.width = Math.round(width / cell);
+    haze.height = Math.round(height / cell);
+    hazeDirections = new Float32Array(haze.width * haze.height * 3);
+    for (var j = 0, k = 0; j < haze.height; j++) {
+      for (var i = 0; i < haze.width; i++, k += 3) {
+        hazeDirections.set(directionAt((i + 0.5) / haze.width * width, (j + 0.5) / haze.height * height), k);
       }
-      skyCtx.beginPath();
-      skyCtx.arc(x, y, 0.45 + 9 * (dim - 0.93), 0, TAU);
-      skyCtx.fill();
     }
+    // Pin the stars that have a place on the screen to the sphere, and drop
+    // the others that would show among them.
+    var share = Math.min(1, width * height / 9000 / ON_SCREEN);
+    starsShown = STARS.filter(function (star, i) {
+      if (i < ON_SCREEN) {
+        var d = directionAt(star.x * width, star.y * height);
+        star.at = axes.map(function (axis) { return dot(axis, d); });
+        return i < share * ON_SCREEN;
+      }
+      var c = [0, 1, 2].map(function (n) { return dot(star.at, [axes[0][n], axes[1][n], axes[2][n]]); });
+      var spot = place(c[0], c[1], c[2]);
+      return i % ON_SCREEN < share * ON_SCREEN && !(spot && spot[0] > 0 && spot[0] < width && spot[1] > 0 && spot[1] < height);
+    });
+  }
+  function directionAt(x, y) {
+    var dx = (x - sunX) / focal / 2, dy = (sunY - y) / focal / 2, r = dx * dx + dy * dy;
+    return [2 * dx / (1 + r), 2 * dy / (1 + r), (r - 1) / (1 + r)];
+  }
+  function place(x, y, z) {
+    if (z > -0.3) return null; // to the side or behind us
+    var k = 2 * focal / (1 - z);
+    return [sunX + x * k, sunY - y * k];
+  }
+
+  function drawHaze(axes) {
+    var w = haze.width, image = hazeCtx.createImageData(w, haze.height), out = image.data, d = hazeDirections;
+    var cool = channels(STAR_COOL), warm = channels(STAR_WARM);
+    var a = axes[0], b = axes[1], c = axes[2], top = Math.sin(GLOW_TOP);
+    for (var k = 0, o = 0; k < d.length; k += 3, o += 4) {
+      var x = d[k], y = d[k + 1], z = d[k + 2];
+      var north = x * c[0] + y * c[1] + z * c[2];
+      if (north > top || north < -top) continue;
+      var lon = Math.atan2(x * b[0] + y * b[1] + z * b[2], x * a[0] + y * a[1] + z * a[2]);
+      // Blend the four nearest points of the map; it wraps around sideways.
+      var u = (lon / TAU + 0.5) * GLOW_W - 0.5 + GLOW_W, v = (Math.asin(north) / GLOW_TOP + 1) / 2 * GLOW_H - 0.5;
+      v = Math.max(0, Math.min(GLOW_H - 1.001, v));
+      var i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+      var p = j * GLOW_W + i % GLOW_W, q = j * GLOW_W + (i + 1) % GLOW_W;
+      var pp = (1 - fu) * (1 - fv), qp = fu * (1 - fv), pq = (1 - fu) * fv, qq = fu * fv;
+      var light = glowLight[p] * pp + glowLight[q] * qp + glowLight[p + GLOW_W] * pq + glowLight[q + GLOW_W] * qq;
+      var core = 0.6 * (glowCore[p] * pp + glowCore[q] * qp + glowCore[p + GLOW_W] * pq + glowCore[q + GLOW_W] * qq);
+      out[o] = cool[0] + (warm[0] - cool[0]) * core;
+      out[o + 1] = cool[1] + (warm[1] - cool[1]) * core;
+      out[o + 2] = cool[2] + (warm[2] - cool[2]) * core;
+      out[o + 3] = 255 * HAZE * light;
+    }
+    hazeCtx.putImageData(image, 0, 0);
+  }
+
+  function drawFaintStars(axes, detail) {
+    var share = detail * Math.min(1, width * height / FAINT_AREA);
+    var a = axes[0], b = axes[1], c = axes[2];
+    FAINT.forEach(function (group) {
+      var at = group.at, end = Math.floor(at.length / 3 * share) * 3, r = group.r;
+      skyCtx.globalAlpha = Math.min(1, STAR_STRENGTH * group.alpha);
+      skyCtx.fillStyle = 'rgb(' + TINTS[group.tint] + ')';
+      if (r) skyCtx.beginPath();
+      for (var i = 0; i < end; i += 3) {
+        var p = at[i], q = at[i + 1], s = at[i + 2];
+        var z = p * a[2] + q * b[2] + s * c[2];
+        if (z > -0.3) continue;
+        var k = 2 * focal / (1 - z);
+        var x = sunX + (p * a[0] + q * b[0] + s * c[0]) * k, y = sunY - (p * a[1] + q * b[1] + s * c[1]) * k;
+        if (x < 0 || y < 0 || x > width || y > height) continue;
+        if (r) {
+          skyCtx.moveTo(x + r, y);
+          skyCtx.arc(x, y, r, 0, TAU);
+        } else {
+          skyCtx.fillRect(x, y, 0.7, 0.7); // too small for its shape to show
+        }
+      }
+      if (r) skyCtx.fill();
+    });
     skyCtx.globalAlpha = 1;
   }
 
@@ -615,20 +765,30 @@
     skyCtx.setLineDash([]);
   }
 
-  function drawSky() {
+  // detail: share of the faint stars to draw.
+  function drawSky(detail) {
+    var axes = skyAxes.map(toCamera);
+    drawHaze(axes);
     skyCtx.clearRect(0, 0, width, height);
-    drawGalaxy();
-    drawFaintStars();
+    drawFaintStars(axes, detail);
     skyCtx.lineWidth = 1;
     skyCtx.strokeStyle = ORBIT;
     PLANETS.forEach(drawOrbit);
+    starsShown.forEach(function (star) {
+      var p = star.at;
+      star.spot = place(p[0] * axes[0][0] + p[1] * axes[1][0] + p[2] * axes[2][0],
+        p[0] * axes[0][1] + p[1] * axes[1][1] + p[2] * axes[2][1],
+        p[0] * axes[0][2] + p[1] * axes[1][2] + p[2] * axes[2][2]);
+    });
   }
 
   /* ---------- What moves: drawn every frame ---------- */
 
   function drawStars(t) {
-    for (var i = 0; i < starCount; i++) {
-      var star = STARS[i], x = star.x * width, y = star.y * height;
+    starsShown.forEach(function (star) {
+      if (!star.spot) return;
+      var x = star.spot[0], y = star.spot[1];
+      if (x < -20 || y < -20 || x > width + 20 || y > height + 20) return;
       var flicker = reduceMotion ? 0 : Math.sin(t * star.twinkle + star.phase);
       ctx.globalAlpha = Math.min(1, Math.max(0.04, STAR_STRENGTH * (star.alpha + 0.1 * flicker)));
       ctx.fillStyle = 'rgb(' + TINTS[star.tint] + ')';
@@ -639,17 +799,17 @@
         var reach = 3 + 13 * star.bright * (1 + 0.08 * flicker);
         ctx.drawImage(GLOWS[star.tint], x - reach, y - reach, reach * 2, reach * 2);
       }
-    }
+    });
     ctx.globalAlpha = 1;
   }
 
   function drawAsteroids(t) {
     ctx.fillStyle = 'rgb(' + TINTS[3] + ')';
     ASTEROIDS.slice(0, Math.round(unit * 4)).forEach(function (rock) { // fewer where the belt is small
-      var a = unit * Math.sqrt(rock.au), angle = rock.phase + rock.speed * t;
+      var a = unit * Math.sqrt(rock.au), angle = rock.phase + rock.speed * t + yaw;
       ctx.globalAlpha = rock.alpha;
       ctx.beginPath();
-      ctx.arc(sunX + a * Math.cos(angle), sunY - a * (Math.sin(angle) * tilt + rock.lift), rock.r, 0, TAU);
+      ctx.arc(sunX + a * Math.cos(angle), sunY - a * (Math.sin(angle) * tilt + rock.lift * cosPitch), rock.r, 0, TAU);
       ctx.fill();
     });
     ctx.globalAlpha = 1;
@@ -657,12 +817,12 @@
 
   function drawMoons(p, pos, t, front) {
     (p.moons || []).forEach(function (moon) {
-      var angle = TAU * t / (EARTH_DAY * Math.pow(moon.period, 0.6));
-      var orbit = moon.orbit * p.size * scale, away = Math.sin(angle) * orbit * RING_TILT;
-      if (front !== away < 0) return;
       // Same plane as the planet's equator.
-      var along = Math.cos(angle) * orbit, cos = Math.cos(p.lean), sin = Math.sin(p.lean);
-      var x = along * cos + away * sin, y = along * sin - away * cos;
+      var angle = TAU * t / (EARTH_DAY * Math.pow(moon.period, 0.6));
+      var orbit = moon.orbit * p.size * scale, cos = Math.cos(angle) * orbit, sin = Math.sin(angle) * orbit;
+      var u = p.sprite.u, v = p.sprite.v;
+      if (front !== cos * u[2] + sin * v[2] > 0) return;
+      var x = cos * u[0] + sin * v[0], y = -cos * u[1] - sin * v[1];
       // Fade out while crossing the planet's name.
       ctx.globalAlpha = x > p.size * scale ? smooth(5, 10, Math.abs(y)) : 1;
       ctx.fillStyle = moon.color;
@@ -697,7 +857,7 @@
         image.data[k] = 228 + 20 * Math.exp(-away * 2);
         image.data[k + 1] = 179 + 30 * Math.exp(-away * 2);
         image.data[k + 2] = 99 + 40 * Math.exp(-away * 2);
-        image.data[k + 3] = 255 * Math.min(1, GLOW * glow * (1 - smooth(0.45, 1, d / half)));
+        image.data[k + 3] = 255 * Math.min(1, GLOW * glow * (1 - smooth(0.35, 1, d / half))) + Math.random() - 0.5; // dithered
       }
     }
     g.putImageData(image, 0, 0);
@@ -724,17 +884,55 @@
     drawStars(t);
     drawAsteroids(t);
 
-    // Planets on the far side of the tilted plane pass behind the sun.
+    // From far to near, so that nearer ones, and the sun, cover those behind.
     ctx.font = 'italic 11px Georgia, serif';
     var placed = PLANETS.map(function (p) { return { p: p, pos: position(p, t) }; });
-    placed.forEach(function (o) { if (o.pos.y < sunY) drawPlanet(o.p, o.pos, t); });
+    placed.sort(function (a, b) { return b.pos.far - a.pos.far; });
+    placed.forEach(function (o) { if (o.pos.far > 0) drawPlanet(o.p, o.pos, t); });
     drawSun(t);
-    placed.forEach(function (o) { if (o.pos.y >= sunY) drawPlanet(o.p, o.pos, t); });
+    placed.forEach(function (o) { if (o.pos.far <= 0) drawPlanet(o.p, o.pos, t); });
   }
 
   // Wall-clock time keeps the planets where they were across page loads.
+  var opened = Date.now() / 1000;
   function now() {
-    return Date.now() / 1000;
+    return reduceMotion ? opened : Date.now() / 1000;
+  }
+
+  /* ---------- Turning the view ---------- */
+
+  var drag = null; // the pointer turning the view, while it is down
+  var turnSpeed = 0, tiltSpeed = 0; // radians per second, after it lets go
+  var returning = false; // on the way back to the opening view
+  var drawnYaw = 0, drawnPitch = 0, turning = false, detail = 1, late = 0;
+
+  // Move the view on by dt seconds; true if it has changed since last drawn.
+  function turnView(dt) {
+    if (returning) {
+      var step = 1 - Math.exp(-dt * 7);
+      yaw -= yaw * step;
+      pitch += (home - pitch) * step;
+      if (Math.abs(yaw) + Math.abs(pitch - home) < 0.001) {
+        yaw = 0;
+        pitch = home;
+        returning = false;
+      }
+    } else if (!drag && (turnSpeed || tiltSpeed)) {
+      yaw += turnSpeed * dt;
+      pitch = Math.max(LOWEST, Math.min(HIGHEST, pitch + tiltSpeed * dt));
+      turnSpeed *= Math.exp(-dt * 4);
+      tiltSpeed *= Math.exp(-dt * 4);
+      if (Math.abs(turnSpeed) + Math.abs(tiltSpeed) < 0.02) turnSpeed = tiltSpeed = 0;
+    }
+    return yaw !== drawnYaw || pitch !== drawnPitch;
+  }
+
+  function redraw(share) {
+    if (yaw !== drawnYaw || pitch !== drawnPitch) setView();
+    drawnYaw = yaw;
+    drawnPitch = pitch;
+    drawSky(share);
+    draw(now());
   }
 
   function frame(stamp) {
@@ -742,27 +940,119 @@
       looping = false;
       return;
     }
-    if (stamp - lastFrame >= 33) { // ~30 fps is plenty for this pace
+    var gap = stamp - lastFrame;
+    if (turnView(Math.min(gap, 100) / 1000)) {
+      // On a computer too slow to keep up, thin out the faint stars until the
+      // view comes to rest.
+      late = turning && gap > 45 ? late + 1 : 0;
+      if (late > 3 && detail > 0.2) {
+        detail /= 2;
+        late = 0;
+      }
+      turning = true;
+      lastFrame = stamp;
+      redraw(detail);
+    } else if (turning) {
+      turning = false;
+      lastFrame = stamp;
+      if (detail < 1) redraw(1);
+    } else if (gap >= 33) { // ~30 fps is plenty for this pace
       lastFrame = stamp;
       draw(now());
     }
     window.requestAnimationFrame(frame);
   }
 
+  // Under prefers-reduced-motion nothing moves by itself, but the view still
+  // follows the hand.
+  var queued = false;
+  function follow() {
+    if (looping || queued) return;
+    queued = true;
+    window.requestAnimationFrame(function () {
+      queued = false;
+      redraw(1);
+    });
+  }
+
+  document.addEventListener('pointerdown', function (event) {
+    if (!root.classList.contains('cosmos-only') || !canvas.classList.contains('is-ready')) return;
+    if (!event.isPrimary || event.button || event.target.closest('button')) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+    turnSpeed = tiltSpeed = 0;
+    returning = false;
+    root.classList.add('cosmos-dragging');
+    try { root.setPointerCapture(event.pointerId); } catch (e) {}
+  });
+  document.addEventListener('pointermove', function (event) {
+    if (!drag || event.pointerId !== drag.id) return;
+    var dx = (event.clientX - drag.x) * 0.005, dy = (event.clientY - drag.y) * 0.004;
+    var dt = Math.max(1, event.timeStamp - drag.time) / 1000;
+    yaw += dx;
+    pitch = Math.max(LOWEST, Math.min(HIGHEST, pitch + dy));
+    // Averaged over the last few moves, for the glide after letting go.
+    var weight = Math.min(1, dt / 0.05);
+    turnSpeed += (dx / dt - turnSpeed) * weight;
+    tiltSpeed += (dy / dt - tiltSpeed) * weight;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    drag.time = event.timeStamp;
+    follow();
+  });
+  function endDrag(event) {
+    if (!drag || event && event.pointerId !== drag.id) return;
+    // No glide if the pointer had stopped before letting go.
+    if (reduceMotion || !event || event.type !== 'pointerup' || event.timeStamp - drag.time > 80) turnSpeed = tiltSpeed = 0;
+    drag = null;
+    root.classList.remove('cosmos-dragging');
+  }
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+
+  function returnHome() {
+    endDrag();
+    turnSpeed = tiltSpeed = 0;
+    yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); // the short way round
+    returning = yaw !== 0 || pitch !== home;
+    if (!returning || running) return;
+    yaw = 0;
+    pitch = home;
+    returning = false;
+    if (canvas.classList.contains('is-ready')) redraw(1);
+  }
+
+  /* ---------- Start, button, events ---------- */
+
+  var preparing = false;
+  function prepare() {
+    if (chores.length) {
+      chores.shift()();
+      setTimeout(prepare, 0);
+    } else {
+      start();
+    }
+  }
+
   function start() {
     // Hidden on small screens (style.css) unless the page is hidden too.
     var visible = getComputedStyle(canvas).display !== 'none';
-    running = visible && !reduceMotion;
+    running = visible && !reduceMotion && !chores.length;
     if (!visible) return;
+    if (chores.length) {
+      if (!preparing) setTimeout(prepare, 0);
+      preparing = true;
+      return;
+    }
     // The sky only needs redrawing when the window has changed.
     if (width !== window.innerWidth || height !== window.innerHeight || dpr !== (window.devicePixelRatio || 1)) {
       readColors();
       layout();
-      drawSky();
+      drawnYaw = yaw;
+      drawnPitch = pitch;
+      drawSky(1);
     }
     draw(now());
-    sky.classList.add('is-ready');
-    canvas.classList.add('is-ready');
+    [haze, sky, canvas].forEach(function (c) { c.classList.add('is-ready'); });
     if (running && !looping) {
       looping = true;
       window.requestAnimationFrame(frame);
@@ -785,6 +1075,7 @@
     toggle.setAttribute('aria-label', label);
     toggle.title = label;
     start();
+    if (!on) returnHome();
   }
 
   toggle.addEventListener('click', function () {
@@ -797,7 +1088,7 @@
   document.addEventListener('themechange', function () {
     readColors();
     if (!canvas.classList.contains('is-ready')) return;
-    drawSky();
+    drawSky(1);
     draw(now());
   });
 
