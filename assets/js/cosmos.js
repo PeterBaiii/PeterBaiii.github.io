@@ -492,8 +492,9 @@
   // The scene has x and y in the plane of the orbits and z to its north. We
   // look at the sun from an angle `pitch` above the plane, the scene being
   // turned by `yaw`. "home" is the pitch the page opens with, chosen so that
-  // the orbits match the screen's shape.
-  var LOWEST = 0.1, HIGHEST = Math.PI / 2;
+  // the orbits match the screen's shape. Past a right angle we have gone over
+  // the top, and look from the other side.
+  var LOWEST = 0.1, HIGHEST = Math.PI - LOWEST;
   var yaw = 0, pitch = 1, home = 1;
   var cosYaw = 1, sinYaw = 0, tilt = 1, cosPitch = 0; // tilt: sine of the pitch
 
@@ -525,7 +526,6 @@
     [canvas, sky].forEach(function (c) {
       c.width = Math.round(width * dpr);
       c.height = Math.round(height * dpr);
-      c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
     });
 
     var navbar = document.querySelector('.navbar');
@@ -769,6 +769,7 @@
   function drawSky(detail) {
     var axes = skyAxes.map(toCamera);
     drawHaze(axes);
+    skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     skyCtx.clearRect(0, 0, width, height);
     drawFaintStars(axes, detail);
     skyCtx.lineWidth = 1;
@@ -880,17 +881,21 @@
   }
 
   function draw(t) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     drawStars(t);
     drawAsteroids(t);
 
     // From far to near, so that nearer ones, and the sun, cover those behind.
     ctx.font = 'italic 11px Georgia, serif';
-    var placed = PLANETS.map(function (p) { return { p: p, pos: position(p, t) }; });
-    placed.sort(function (a, b) { return b.pos.far - a.pos.far; });
-    placed.forEach(function (o) { if (o.pos.far > 0) drawPlanet(o.p, o.pos, t); });
+    var placed = PLANETS.map(function (p) {
+      var pos = position(p, t);
+      return { p: p, pos: pos, depth: pos.far * cosPitch };
+    });
+    placed.sort(function (a, b) { return b.depth - a.depth; });
+    placed.forEach(function (o) { if (o.depth > 0) drawPlanet(o.p, o.pos, t); });
     drawSun(t);
-    placed.forEach(function (o) { if (o.pos.far <= 0) drawPlanet(o.p, o.pos, t); });
+    placed.forEach(function (o) { if (o.depth <= 0) drawPlanet(o.p, o.pos, t); });
   }
 
   // Wall-clock time keeps the planets where they were across page loads.
@@ -903,6 +908,7 @@
 
   var drag = null; // the pointer turning the view, while it is down
   var turnSpeed = 0, tiltSpeed = 0; // radians per second, after it lets go
+  var FASTEST = 5; // for those; it glides on by a quarter of that, in radians
   var returning = false; // on the way back to the opening view
   var drawnYaw = 0, drawnPitch = 0, turning = false, detail = 1, late = 0;
 
@@ -977,7 +983,8 @@
 
   document.addEventListener('pointerdown', function (event) {
     if (!root.classList.contains('cosmos-only') || !canvas.classList.contains('is-ready')) return;
-    if (!event.isPrimary || event.button || event.target.closest('button')) return;
+    // Control-click opens the context menu on a Mac.
+    if (!event.isPrimary || event.button || event.ctrlKey || event.target.closest('button')) return;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
     turnSpeed = tiltSpeed = 0;
     returning = false;
@@ -986,6 +993,8 @@
   });
   document.addEventListener('pointermove', function (event) {
     if (!drag || event.pointerId !== drag.id) return;
+    // Let go where we could not see it, e.g. over a menu.
+    if (!event.buttons) return endDrag();
     var dx = (event.clientX - drag.x) * 0.005, dy = (event.clientY - drag.y) * 0.004;
     var dt = Math.max(1, event.timeStamp - drag.time) / 1000;
     yaw += dx;
@@ -1003,11 +1012,14 @@
     if (!drag || event && event.pointerId !== drag.id) return;
     // No glide if the pointer had stopped before letting go.
     if (reduceMotion || !event || event.type !== 'pointerup' || event.timeStamp - drag.time > 80) turnSpeed = tiltSpeed = 0;
+    turnSpeed = Math.max(-FASTEST, Math.min(FASTEST, turnSpeed));
+    tiltSpeed = Math.max(-FASTEST, Math.min(FASTEST, tiltSpeed));
     drag = null;
     root.classList.remove('cosmos-dragging');
   }
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
+  document.addEventListener('lostpointercapture', endDrag);
 
   function returnHome() {
     endDrag();
@@ -1069,6 +1081,8 @@
   document.body.appendChild(toggle);
 
   function setBackgroundOnly(on) {
+    // Width of the scrollbar about to go, so nothing shifts (style.css).
+    if (on) root.style.setProperty('--scrollbar', Math.max(0, window.innerWidth - root.clientWidth) + 'px');
     root.classList.toggle('cosmos-only', on);
     var label = on ? 'Back to the page' : 'Show the background only';
     toggle.setAttribute('aria-pressed', String(on));
@@ -1096,6 +1110,15 @@
   window.addEventListener('resize', function () {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(start, 150);
+  });
+
+  // The browser may drop what a canvas holds, e.g. when the graphics driver
+  // restarts, and hand it back blank: set everything up again.
+  [haze, sky, canvas].forEach(function (c) {
+    c.addEventListener('contextrestored', function () {
+      width = 0;
+      start();
+    });
   });
 
   setBackgroundOnly(false);

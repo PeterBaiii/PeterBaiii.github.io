@@ -232,7 +232,7 @@ section {
   position: fixed;
   inset: 0;
   z-index: -1;
-  width: 100%;
+  width: 100vw; /* also under the scrollbar, so it stays put without one */
   height: 100%;
   pointer-events: none;
   opacity: 0;
@@ -300,6 +300,16 @@ section {
 
   .cosmos-dragging {
     cursor: grabbing;
+  }
+
+  /* Stand in for the scrollbar, so nothing moves sideways when it goes. */
+  .cosmos-only body {
+    padding-right: var(--scrollbar, 0);
+  }
+
+  .cosmos-only .navbar,
+  .cosmos-only .cosmos-toggle {
+    margin-right: var(--scrollbar, 0);
   }
 }
 
