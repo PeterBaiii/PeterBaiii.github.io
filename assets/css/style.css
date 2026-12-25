@@ -518,31 +518,12 @@ html:not(.js) .theme-toggle {
   display: none;
 }
 
-/* Switching themes (main.js): all colors change at once, and the new theme
-   spreads over the old one in a circle from the theme button. */
+/* Switching themes (main.js): all colors change at once. */
 .theme-switching,
 .theme-switching *,
 .theme-switching *::before,
 .theme-switching *::after {
   transition: none !important;
-}
-
-::view-transition-old(root) {
-  animation: none;
-}
-
-::view-transition-new(root) {
-  animation: theme-spread 0.5s ease-in-out;
-  mix-blend-mode: normal;
-}
-
-@keyframes theme-spread {
-  from {
-    clip-path: circle(0 at calc(100% - 2rem) calc(var(--navbar-height) / 2));
-  }
-  to {
-    clip-path: circle(142% at calc(100% - 2rem) calc(var(--navbar-height) / 2));
-  }
 }
 
 /* ---------- Page ---------- */

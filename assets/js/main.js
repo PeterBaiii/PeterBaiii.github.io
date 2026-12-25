@@ -16,7 +16,9 @@
   }
 
   function setTheme(theme) {
-    // Every color changes at once, also where it would fade on hover.
+    // Every color changes at once, also where it would fade on hover. A fade
+    // from one theme to the other would not do: text and page pass through the
+    // same gray halfway, and the text vanishes.
     root.classList.add('theme-switching');
     root.setAttribute('data-theme', theme);
     document.body.offsetHeight; // applies the styles before the class goes
@@ -27,26 +29,17 @@
     document.dispatchEvent(new CustomEvent('themechange'));
   }
 
-  // Let the new theme spread from the button (style.css). Fading from one to
-  // the other would not do: text and page pass through the same gray halfway,
-  // and the text vanishes.
-  function switchTheme(theme) {
-    if (reduceMotion || !document.startViewTransition) return setTheme(theme);
-    document.startViewTransition(function () { setTheme(theme); })
-      .ready.catch(function () {}); // not shown, e.g. in a hidden tab
-  }
-
   if (themeButton) {
     setTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
     themeButton.addEventListener('click', function () {
       var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       try { localStorage.setItem('theme', next); } catch (e) {}
-      switchTheme(next);
+      setTheme(next);
     });
     // Until the visitor picks a theme, follow changes to the system setting
     // (addListener: Safari before 14).
     var onSystemChange = function (event) {
-      if (!savedTheme()) switchTheme(event.matches ? 'dark' : 'light');
+      if (!savedTheme()) setTheme(event.matches ? 'dark' : 'light');
     };
     if (systemDark.addEventListener) systemDark.addEventListener('change', onSystemChange);
     else if (systemDark.addListener) systemDark.addListener(onSystemChange);
