@@ -3,37 +3,37 @@
 
 :root {
   color-scheme: light;
-  --bg: #faf9f6;
-  --surface: #ffffff;
+  --bg: #ecf1f4;
+  --surface: #f5f8fa;
   --text: #29323d;
   --text-muted: #64707d;
   --accent: #244c64;
   --link: #315e78;
   --link-hover: #1f4055;
-  --border: #dde3e7;
-  --hover-bg: #eef3f5;
+  --border: #d4dee4;
+  --hover-bg: #e7eef2;
   --link-underline: rgba(49, 94, 120, 0.3);
   --on-accent: #ffffff;
-  --code-bg: #f7f8f8;
+  --code-bg: #edf2f5;
   --shadow: rgba(41, 50, 61, 0.08);
   --mask: rgba(41, 50, 61, 0.25);
 
   /* Syntax highlighting (keywords use --accent, functions --link). */
-  --hl-comment: #7d8792;
-  --hl-type: #2f7a8a;
+  --hl-comment: #75808b;
+  --hl-type: #2b7484;
   --hl-string: #8a5a2b;
-  --hl-number: #b0603f;
+  --hl-number: #a85a3a;
   --hl-attr: #6b5a8e;
 
-  /* Background orrery (cosmos.js): the sky behind it, from the paper color
-     around the sun to the pale blue-gray of the borders, a little deeper;
-     star colors as "r, g, b" (most stars, the bluest, the reddest), orbit and
-     label colors, star brightness multiplier, sun glow color and opacity,
-     a tint for the sun and how far to apply it (0 to 1), asteroid color,
-     Milky Way opacity, planet brightness multiplier, and how bright the night
-     side of a planet is (0 to 1). */
+  /* Background orrery (cosmos.js): the sky behind it, warm around the sun,
+     then a little deeper than --surface but of the same hue, as at night; star
+     colors as "r, g, b" (most stars, the bluest, the reddest), orbit and label
+     colors, star brightness multiplier, sun glow color and opacity, a tint for
+     the sun and how far to apply it (0 to 1), asteroid color, Milky Way
+     opacity, planet brightness multiplier, and how bright the night side of a
+     planet is (0 to 1). */
   --cosmos-sky: radial-gradient(farthest-corner at 50% calc(50% + var(--navbar-height) / 2),
-    #f7f2e7 0%, #ebecea 22%, #dae3e8 50%, #cbd8e1 78%, #c2d1dc 100%);
+    #f7f5ee 0%, #eef2f3 22%, #e4ebef 50%, #dae4ea 78%, #d2dde5 100%);
   --cosmos-star: 255, 255, 255;
   --cosmos-star-cool: 236, 246, 255;
   --cosmos-star-warm: 255, 243, 220;
