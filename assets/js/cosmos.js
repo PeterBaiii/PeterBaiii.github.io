@@ -1124,15 +1124,23 @@
     if (event.key === 'Escape' && root.classList.contains('cosmos-only')) setBackgroundOnly(false);
   });
 
-  // The page fades from one theme to the other (main.js): change over halfway,
-  // or bright clouds would show on a sky that is still dark.
+  // The new colors go on new canvases. The old theme stays in view for a moment
+  // (switchTheme in main.js), and in Safari it would show them too soon.
+  function renew(old) {
+    var fresh = old.cloneNode(false);
+    fresh.addEventListener('contextrestored', restore);
+    old.parentNode.replaceChild(fresh, old);
+    setTimeout(function () { old.width = 0; }, 1000); // free its memory
+    return fresh;
+  }
   document.addEventListener('themechange', function () {
-    setTimeout(function () {
-      readColors();
-      if (!canvas.classList.contains('is-ready')) return;
-      drawSky(1);
-      draw(now());
-    }, reduceMotion ? 0 : 80);
+    readColors();
+    if (!canvas.classList.contains('is-ready')) return;
+    hazeCtx = (haze = renew(haze)).getContext('2d');
+    skyCtx = (sky = renew(sky)).getContext('2d');
+    ctx = (canvas = renew(canvas)).getContext('2d');
+    drawSky(1);
+    draw(now());
   });
 
   var resizeTimer;
@@ -1155,12 +1163,11 @@
 
   // The browser may drop what a canvas holds, e.g. when the graphics driver
   // restarts, and hand it back blank: set everything up again.
-  [haze, sky, canvas].forEach(function (c) {
-    c.addEventListener('contextrestored', function () {
-      width = 0;
-      start();
-    });
-  });
+  function restore() {
+    width = 0;
+    start();
+  }
+  [haze, sky, canvas].forEach(function (c) { c.addEventListener('contextrestored', restore); });
 
   setBackgroundOnly(false);
 })();

@@ -87,6 +87,7 @@
   --hl-number: #e59c7c;
   --hl-attr: #b8a6dd;
 
+  --cosmos-sky: none;
   --cosmos-star: 228, 233, 240;
   --cosmos-star-cool: 160, 192, 255;
   --cosmos-star-warm: 255, 196, 140;
@@ -250,13 +251,6 @@ body::before {
   z-index: -2;
   background: var(--cosmos-sky);
   pointer-events: none;
-}
-
-/* At night the page color is the sky. */
-@media screen {
-  [data-theme="dark"] body::before {
-    opacity: 0;
-  }
 }
 
 .cosmos {
@@ -524,18 +518,31 @@ html:not(.js) .theme-toggle {
   display: none;
 }
 
-/* Brief cross-fade while switching themes (main.js adds the class). */
-.theme-fading,
-.theme-fading *,
-.theme-fading *::before,
-.theme-fading *::after {
-  transition: background-color 0.35s var(--ease), border-color 0.35s var(--ease), color 0.35s var(--ease),
-    text-decoration-color 0.35s var(--ease) !important;
+/* Switching themes (main.js): all colors change at once, and the new theme
+   spreads over the old one in a circle from the theme button. */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
 }
 
-/* A gradient cannot change color step by step, but it can fade. */
-.theme-fading body::before {
-  transition: opacity 0.35s var(--ease) !important;
+::view-transition-old(root) {
+  animation: none;
+}
+
+::view-transition-new(root) {
+  animation: theme-spread 0.5s ease-in-out;
+  mix-blend-mode: normal;
+}
+
+@keyframes theme-spread {
+  from {
+    clip-path: circle(0 at calc(100% - 2rem) calc(var(--navbar-height) / 2));
+  }
+  to {
+    clip-path: circle(142% at calc(100% - 2rem) calc(var(--navbar-height) / 2));
+  }
 }
 
 /* ---------- Page ---------- */

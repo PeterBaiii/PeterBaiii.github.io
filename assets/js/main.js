@@ -10,51 +10,58 @@
   // (cosmos.js) redraw on the "themechange" event.
   var themeButton = document.querySelector('.theme-toggle');
   var systemDark = window.matchMedia('(prefers-color-scheme: dark)');
-  var fadeTimer;
 
   function savedTheme() {
     try { return localStorage.getItem('theme'); } catch (e) { return null; }
   }
 
-  function setTheme(theme, fade) {
-    if (fade && !reduceMotion) {
-      root.classList.add('theme-fading');
-      clearTimeout(fadeTimer);
-      fadeTimer = setTimeout(function () { root.classList.remove('theme-fading'); }, 400);
-    }
+  function setTheme(theme) {
+    // Every color changes at once, also where it would fade on hover.
+    root.classList.add('theme-switching');
     root.setAttribute('data-theme', theme);
+    document.body.offsetHeight; // applies the styles before the class goes
+    root.classList.remove('theme-switching');
     var label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
     themeButton.setAttribute('aria-label', label);
     themeButton.title = label;
     document.dispatchEvent(new CustomEvent('themechange'));
   }
 
+  // Let the new theme spread from the button (style.css). Fading from one to
+  // the other would not do: text and page pass through the same gray halfway,
+  // and the text vanishes.
+  function switchTheme(theme) {
+    if (reduceMotion || !document.startViewTransition) return setTheme(theme);
+    document.startViewTransition(function () { setTheme(theme); })
+      .ready.catch(function () {}); // not shown, e.g. in a hidden tab
+  }
+
   if (themeButton) {
-    setTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', false);
+    setTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
     themeButton.addEventListener('click', function () {
       var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       try { localStorage.setItem('theme', next); } catch (e) {}
-      setTheme(next, true);
+      switchTheme(next);
     });
     // Until the visitor picks a theme, follow changes to the system setting
     // (addListener: Safari before 14).
     var onSystemChange = function (event) {
-      if (!savedTheme()) setTheme(event.matches ? 'dark' : 'light', true);
+      if (!savedTheme()) switchTheme(event.matches ? 'dark' : 'light');
     };
     if (systemDark.addEventListener) systemDark.addEventListener('change', onSystemChange);
     else if (systemDark.addListener) systemDark.addListener(onSystemChange);
 
     // Catch up with a choice made elsewhere: in another tab, or on another
     // page before this one was restored by the browser's Back button.
-    var syncTheme = function (fade) {
+    var syncTheme = function () {
       var saved = savedTheme();
-      if ((saved === 'dark' || saved === 'light') && saved !== root.getAttribute('data-theme')) setTheme(saved, fade);
+      if ((saved === 'dark' || saved === 'light') && saved !== root.getAttribute('data-theme')) setTheme(saved);
     };
     window.addEventListener('pageshow', function (event) {
-      if (event.persisted) syncTheme(false);
+      if (event.persisted) syncTheme();
     });
     window.addEventListener('storage', function (event) {
-      if (event.key === 'theme') syncTheme(true);
+      if (event.key === 'theme') syncTheme();
     });
   }
 
