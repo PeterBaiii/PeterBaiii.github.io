@@ -20,9 +20,9 @@
 
   var TAU = Math.PI * 2;
   // Theme colors, read from the --cosmos-* properties in style.css.
-  var STAR = '255, 255, 255', ORBIT = 'rgba(255, 255, 255, 0.6)', LABEL = 'rgba(41, 62, 82, 0.8)';
-  var STAR_COOL = '236, 246, 255', STAR_WARM = '255, 240, 208', CORONA = '255, 220, 146', ROCK = '160, 138, 112';
-  var STAR_STRENGTH = 2.4, GLOW = 0.7, HAZE = 0.6, LIGHT = 1.18, NIGHT = 0.58, GILD = 0.75;
+  var STAR = '255, 255, 255', ORBIT = 'rgba(84, 118, 142, 0.24)', LABEL = 'rgba(41, 62, 82, 0.8)';
+  var STAR_COOL = '236, 246, 255', STAR_WARM = '255, 243, 220', CORONA = '252, 214, 146', ROCK = '160, 138, 112', SUN_TINT = '255, 214, 138';
+  var STAR_STRENGTH = 3, GLOW = 0.6, HAZE = 0.75, LIGHT = 1.18, NIGHT = 0.58, GILD = 0.7;
   var EARTH_PERIOD = 40; // seconds per displayed orbit of Earth
   var EARTH_DAY = 16; // seconds per displayed turn of Earth
 
@@ -322,7 +322,7 @@
     var s = p.sprite, out = s.image.data, map = p.map;
     var turn = MAP_W - (p.spin * t / TAU % 1 + 1) % 1 * MAP_W;
     var ax = s.axis[0], ay = s.axis[1], az = s.axis[2];
-    var air = p.air && channels(p.air), ringColor = p.ring && mix(hex(p.color), [206, 188, 156], 0.35);
+    var tint = channels(SUN_TINT), air = p.air && channels(p.air), ringColor = p.ring && mix(hex(p.color), [206, 188, 156], 0.35);
     var lx = 0, ly = 0, lz = 0;
     if (light) {
       lx = light[0]; ly = light[1]; lz = light[2];
@@ -343,9 +343,10 @@
         g = map[m + 1] * shade;
         b = map[m + 2] * shade * (light ? 1 : 0.8 + 0.2 * z);
         if (!light) {
-          r += (255 - r) * GILD;
-          g += (208 - g) * GILD;
-          b += (92 - b) * GILD;
+          var rounded = 0.9 + 0.11 * Math.sqrt(z);
+          r += (tint[0] * rounded - r) * GILD;
+          g += (tint[1] * rounded - g) * GILD;
+          b += (tint[2] * rounded - b) * GILD;
         }
         if (air) {
           var rim = 0.75 * Math.pow(1 - z, 2) * day;
@@ -448,11 +449,12 @@
     STAR_WARM = prop('--cosmos-star-warm', STAR_WARM);
     ORBIT = prop('--cosmos-orbit', ORBIT);
     LABEL = prop('--cosmos-label', LABEL);
-    STAR_STRENGTH = number('--cosmos-star-strength', 2.4);
-    GLOW = number('--cosmos-glow', 0.7);
-    HAZE = number('--cosmos-haze', 0.6);
+    STAR_STRENGTH = number('--cosmos-star-strength', 3);
+    GLOW = number('--cosmos-glow', 0.6);
+    HAZE = number('--cosmos-haze', 0.75);
     CORONA = prop('--cosmos-corona', CORONA);
     ROCK = prop('--cosmos-rock', ROCK);
+    SUN_TINT = prop('--cosmos-sun-tint', SUN_TINT);
     GILD = parseFloat(prop('--cosmos-sun-gild', GILD));
     LIGHT = number('--cosmos-light', 1.18);
     NIGHT = number('--cosmos-night', 0.58);

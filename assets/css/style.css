@@ -25,25 +25,27 @@
   --hl-number: #b0603f;
   --hl-attr: #6b5a8e;
 
-  /* Background orrery (cosmos.js): the sky behind it, bright around the sun;
+  /* Background orrery (cosmos.js): the sky behind it, from the paper color
+     around the sun to the pale blue-gray of the borders, a little deeper;
      star colors as "r, g, b" (most stars, the bluest, the reddest), orbit and
      label colors, star brightness multiplier, sun glow color and opacity,
-     how far the sun is tinted a bright gold (0 to 1), asteroid color, Milky
-     Way opacity, planet brightness multiplier, and how bright the night side
-     of a planet is (0 to 1). */
+     a tint for the sun and how far to apply it (0 to 1), asteroid color,
+     Milky Way opacity, planet brightness multiplier, and how bright the night
+     side of a planet is (0 to 1). */
   --cosmos-sky: radial-gradient(farthest-corner at 50% calc(50% + var(--navbar-height) / 2),
-    #dfe9ee 0%, #cfdfe9 25%, #bcd1df 55%, #adc6d8 80%, #a3bfd3 100%);
+    #f7f2e7 0%, #ebecea 22%, #dae3e8 50%, #cbd8e1 78%, #c2d1dc 100%);
   --cosmos-star: 255, 255, 255;
   --cosmos-star-cool: 236, 246, 255;
-  --cosmos-star-warm: 255, 240, 208;
-  --cosmos-orbit: rgba(255, 255, 255, 0.6);
+  --cosmos-star-warm: 255, 243, 220;
+  --cosmos-orbit: rgba(84, 118, 142, 0.24);
   --cosmos-label: rgba(41, 62, 82, 0.8);
-  --cosmos-star-strength: 2.4;
-  --cosmos-corona: 255, 220, 146;
-  --cosmos-glow: 0.7;
-  --cosmos-sun-gild: 0.75;
+  --cosmos-star-strength: 3;
+  --cosmos-corona: 252, 214, 146;
+  --cosmos-glow: 0.6;
+  --cosmos-sun-tint: 255, 214, 138;
+  --cosmos-sun-gild: 0.7;
   --cosmos-rock: 160, 138, 112;
-  --cosmos-haze: 0.6;
+  --cosmos-haze: 0.75;
   --cosmos-light: 1.18;
   --cosmos-night: 0.58;
 
