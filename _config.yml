@@ -4,6 +4,8 @@
 
 title: Xinyu (Peter) Bai
 url: https://peterbaiii.github.io
+# For search results and link previews, on pages without a description of their own.
+description: Xinyu (Peter) Bai is a master's student in Machine Learning at Carnegie Mellon University, interested in the theoretical and empirical foundations of modern machine learning.
 
 # Publish posts even if their date is still in the future on the build
 # server's clock (UTC), e.g. a post written in the morning in China.

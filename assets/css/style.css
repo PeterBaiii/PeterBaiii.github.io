@@ -19,10 +19,10 @@
   --mask: rgba(41, 50, 61, 0.25);
 
   /* Syntax highlighting (keywords use --accent, functions --link). */
-  --hl-comment: #75808b;
+  --hl-comment: #626e7a;
   --hl-type: #2b7484;
   --hl-string: #8a5a2b;
-  --hl-number: #a85a3a;
+  --hl-number: #a65838;
   --hl-attr: #6b5a8e;
 
   /* Background orrery (cosmos.js): the sky behind it, warm around the sun,
@@ -87,7 +87,6 @@
   --hl-number: #e59c7c;
   --hl-attr: #b8a6dd;
 
-  --cosmos-sky: none;
   --cosmos-star: 228, 233, 240;
   --cosmos-star-cool: 160, 192, 255;
   --cosmos-star-warm: 255, 196, 140;
@@ -251,6 +250,13 @@ body::before {
   z-index: -2;
   background: var(--cosmos-sky);
   pointer-events: none;
+}
+
+/* At night the page color is the sky. */
+@media screen {
+  [data-theme="dark"] body::before {
+    opacity: 0;
+  }
 }
 
 .cosmos {
@@ -525,6 +531,11 @@ html:not(.js) .theme-toggle {
 .theme-fading *::after {
   transition: background-color 0.35s var(--ease), border-color 0.35s var(--ease), color 0.35s var(--ease),
     text-decoration-color 0.35s var(--ease) !important;
+}
+
+/* A gradient cannot change color step by step, but it can fade. */
+.theme-fading body::before {
+  transition: opacity 0.35s var(--ease) !important;
 }
 
 /* ---------- Page ---------- */

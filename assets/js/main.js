@@ -77,6 +77,10 @@
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') setNavOpen(false);
     });
+    // The Back button may bring this page back just as it was left.
+    window.addEventListener('pagehide', function () {
+      setNavOpen(false);
+    });
   }
 
   // Fade each block in once, the first time it enters the viewport.

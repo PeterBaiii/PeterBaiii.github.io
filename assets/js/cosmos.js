@@ -1124,11 +1124,15 @@
     if (event.key === 'Escape' && root.classList.contains('cosmos-only')) setBackgroundOnly(false);
   });
 
+  // The page fades from one theme to the other (main.js): change over halfway,
+  // or bright clouds would show on a sky that is still dark.
   document.addEventListener('themechange', function () {
-    readColors();
-    if (!canvas.classList.contains('is-ready')) return;
-    drawSky(1);
-    draw(now());
+    setTimeout(function () {
+      readColors();
+      if (!canvas.classList.contains('is-ready')) return;
+      drawSky(1);
+      draw(now());
+    }, reduceMotion ? 0 : 80);
   });
 
   var resizeTimer;
@@ -1136,6 +1140,18 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(start, 150);
   });
+
+  // Moving to a screen with another pixel density changes no size, so there may
+  // be no resize event. (addEventListener: Safari from 14.)
+  function watchDensity() {
+    var density = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)');
+    if (!density.addEventListener) return;
+    density.addEventListener('change', function () {
+      start();
+      watchDensity();
+    }, { once: true });
+  }
+  watchDensity();
 
   // The browser may drop what a canvas holds, e.g. when the graphics driver
   // restarts, and hand it back blank: set everything up again.
