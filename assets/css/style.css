@@ -25,19 +25,27 @@
   --hl-number: #b0603f;
   --hl-attr: #6b5a8e;
 
-  /* Background orrery (cosmos.js): star colors as "r, g, b" (most stars, the
-     bluest, the reddest), orbit and label colors, star brightness multiplier,
-     sun glow opacity, Milky Way opacity, and how bright the night side of a
-     planet is (0 to 1). */
-  --cosmos-star: 36, 76, 100;
-  --cosmos-star-cool: 38, 84, 148;
-  --cosmos-star-warm: 150, 92, 48;
-  --cosmos-orbit: rgba(36, 76, 100, 0.18);
-  --cosmos-label: rgba(100, 112, 125, 0.75);
-  --cosmos-star-strength: 1;
-  --cosmos-glow: 0.35;
-  --cosmos-haze: 0.09;
-  --cosmos-night: 0.7;
+  /* Background orrery (cosmos.js): the sky behind it, bright around the sun;
+     star colors as "r, g, b" (most stars, the bluest, the reddest), orbit and
+     label colors, star brightness multiplier, sun glow color and opacity,
+     how far the sun is tinted a bright gold (0 to 1), asteroid color, Milky
+     Way opacity, planet brightness multiplier, and how bright the night side
+     of a planet is (0 to 1). */
+  --cosmos-sky: radial-gradient(farthest-corner at 50% calc(50% + var(--navbar-height) / 2),
+    #dfe9ee 0%, #cfdfe9 25%, #bcd1df 55%, #adc6d8 80%, #a3bfd3 100%);
+  --cosmos-star: 255, 255, 255;
+  --cosmos-star-cool: 236, 246, 255;
+  --cosmos-star-warm: 255, 240, 208;
+  --cosmos-orbit: rgba(255, 255, 255, 0.6);
+  --cosmos-label: rgba(41, 62, 82, 0.8);
+  --cosmos-star-strength: 2.4;
+  --cosmos-corona: 255, 220, 146;
+  --cosmos-glow: 0.7;
+  --cosmos-sun-gild: 0.75;
+  --cosmos-rock: 160, 138, 112;
+  --cosmos-haze: 0.6;
+  --cosmos-light: 1.18;
+  --cosmos-night: 0.58;
 
   --font-body: Georgia, "Times New Roman", Times, serif;
   --font-heading: "Merriweather", Georgia, serif;
@@ -77,15 +85,20 @@
   --hl-number: #e59c7c;
   --hl-attr: #b8a6dd;
 
+  --cosmos-sky: none;
   --cosmos-star: 228, 233, 240;
   --cosmos-star-cool: 160, 192, 255;
   --cosmos-star-warm: 255, 196, 140;
   --cosmos-orbit: rgba(166, 200, 220, 0.16);
   --cosmos-label: rgba(151, 163, 175, 0.8);
   --cosmos-star-strength: 1.7;
+  --cosmos-corona: 228, 179, 99;
   --cosmos-glow: 0.5;
+  --cosmos-sun-gild: 0;
+  --cosmos-rock: 242, 215, 190;
   --cosmos-haze: 0.15;
-  --cosmos-night: 0.18;
+  --cosmos-light: 1.2;
+  --cosmos-night: 0.34;
 }
 }
 
@@ -227,6 +240,16 @@ section {
 }
 
 /* ---------- Background solar system (cosmos.js) ---------- */
+
+/* The sky itself, there from the first paint; the canvases go on top. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: var(--cosmos-sky);
+  pointer-events: none;
+}
 
 .cosmos {
   position: fixed;
@@ -908,11 +931,13 @@ pre {
 /* ---------- Small screens ---------- */
 
 @media (max-width: 759px) {
-  .cosmos {
+  .cosmos,
+  body::before {
     display: none;
   }
 
-  .cosmos-only .cosmos {
+  .cosmos-only .cosmos,
+  .cosmos-only body::before {
     display: block;
   }
 
@@ -1096,6 +1121,7 @@ pre {
   .navbar,
   .nav-mask,
   .scroll-progress,
+  body::before,
   .cosmos,
   .cosmos-toggle {
     display: none !important;

@@ -20,9 +20,9 @@
 
   var TAU = Math.PI * 2;
   // Theme colors, read from the --cosmos-* properties in style.css.
-  var STAR = '36, 76, 100', ORBIT = 'rgba(36, 76, 100, 0.18)', LABEL = 'rgba(100, 112, 125, 0.75)';
-  var STAR_COOL = '38, 84, 148', STAR_WARM = '150, 92, 48';
-  var STAR_STRENGTH = 1, GLOW = 0.35, HAZE = 0.09, NIGHT = 0.7;
+  var STAR = '255, 255, 255', ORBIT = 'rgba(255, 255, 255, 0.6)', LABEL = 'rgba(41, 62, 82, 0.8)';
+  var STAR_COOL = '236, 246, 255', STAR_WARM = '255, 240, 208', CORONA = '255, 220, 146', ROCK = '160, 138, 112';
+  var STAR_STRENGTH = 2.4, GLOW = 0.7, HAZE = 0.6, LIGHT = 1.18, NIGHT = 0.58, GILD = 0.75;
   var EARTH_PERIOD = 40; // seconds per displayed orbit of Earth
   var EARTH_DAY = 16; // seconds per displayed turn of Earth
 
@@ -322,11 +322,10 @@
     var s = p.sprite, out = s.image.data, map = p.map;
     var turn = MAP_W - (p.spin * t / TAU % 1 + 1) % 1 * MAP_W;
     var ax = s.axis[0], ay = s.axis[1], az = s.axis[2];
-    var air = p.air && channels(p.air), ringColor = p.ring && mix(hex(p.color), [250, 236, 206], 0.35);
-    var lx = 0, ly = 0, lz = 0, sunHeight = 0;
+    var air = p.air && channels(p.air), ringColor = p.ring && mix(hex(p.color), [206, 188, 156], 0.35);
+    var lx = 0, ly = 0, lz = 0;
     if (light) {
       lx = light[0]; ly = light[1]; lz = light[2];
-      sunHeight = lx * ax + ly * ay + lz * az;
     }
     for (var k = 0, o = 0; k < s.cover.length; k++, o += 4) {
       var x = s.x[k], y = s.y[k], z = s.z[k], alpha = s.cover[k], r = 0, g = 0, b = 0;
@@ -336,21 +335,18 @@
         if (light) {
           var day = x * lx + y * ly + z * lz;
           day = Math.pow(clamp(day * 0.9 + 0.1), 0.7);
-          if (s.ring && Math.abs(sunHeight) > 0.02) {
-            // Shadow of the rings: where the way to the sun crosses them.
-            var up = -(x * ax + y * ay + z * az) / sunHeight;
-            if (up > 0) {
-              var qx = x + up * lx, qy = y + up * ly, qz = z + up * lz;
-              day *= 1 - 0.65 * ringOpacity(qx, qy, qz);
-            }
-          }
-          shade = (NIGHT + (1 - NIGHT) * day) * (0.86 + 0.18 * z);
+          shade = LIGHT * (NIGHT + (1 - NIGHT) * day) * (0.86 + 0.18 * z);
         } else {
           shade = 0.72 + 0.3 * Math.sqrt(z); // limb darkening
         }
         r = map[m] * shade;
         g = map[m + 1] * shade;
         b = map[m + 2] * shade * (light ? 1 : 0.8 + 0.2 * z);
+        if (!light) {
+          r += (255 - r) * GILD;
+          g += (208 - g) * GILD;
+          b += (92 - b) * GILD;
+        }
         if (air) {
           var rim = 0.75 * Math.pow(1 - z, 2) * day;
           r += (air[0] - r) * rim;
@@ -372,19 +368,15 @@
         }
       }
       if (s.ring && s.ring[k]) {
-        var rz = -(x * ax + y * ay) / az;
-        var along = x * lx + y * ly + rz * lz;
-        var off = Math.sqrt(Math.max(0, x * x + y * y + rz * rz - along * along));
-        // In the planet's shadow behind it, else fully lit.
-        var lit = along < 0 ? smooth(0.96, 1.04, off) : 1;
-        lit = NIGHT * 0.8 + (1 - NIGHT * 0.8) * lit;
-        var ring = s.ring[k];
+        // Neither the globe nor the rings cast a shadow on the other: at this
+        // size it looks like a piece missing.
+        var rz = -(x * ax + y * ay) / az, ring = s.ring[k];
         var over = rz > 0 ? ring : ring * (1 - alpha); // in front of, or behind, the globe
         var under = rz > 0 ? alpha * (1 - ring) : alpha;
         var both = over + under;
-        r = (r * under + ringColor[0] * lit * over) / both;
-        g = (g * under + ringColor[1] * lit * over) / both;
-        b = (b * under + ringColor[2] * lit * over) / both;
+        r = (r * under + ringColor[0] * over) / both;
+        g = (g * under + ringColor[1] * over) / both;
+        b = (b * under + ringColor[2] * over) / both;
         alpha = both;
       }
       out[o] = r;
@@ -456,10 +448,14 @@
     STAR_WARM = prop('--cosmos-star-warm', STAR_WARM);
     ORBIT = prop('--cosmos-orbit', ORBIT);
     LABEL = prop('--cosmos-label', LABEL);
-    STAR_STRENGTH = number('--cosmos-star-strength', 1);
-    GLOW = number('--cosmos-glow', 0.35);
-    HAZE = number('--cosmos-haze', 0.09);
-    NIGHT = number('--cosmos-night', 0.7);
+    STAR_STRENGTH = number('--cosmos-star-strength', 2.4);
+    GLOW = number('--cosmos-glow', 0.7);
+    HAZE = number('--cosmos-haze', 0.6);
+    CORONA = prop('--cosmos-corona', CORONA);
+    ROCK = prop('--cosmos-rock', ROCK);
+    GILD = parseFloat(prop('--cosmos-sun-gild', GILD));
+    LIGHT = number('--cosmos-light', 1.18);
+    NIGHT = number('--cosmos-night', 0.58);
     TINTS = [0, 1, 2, 3, 4].map(function (i) {
       return mix(channels(STAR), channels(i < 2 ? STAR_COOL : STAR_WARM), [1, 0.5, 0, 0.5, 1][i]).map(Math.round).join(', ');
     });
@@ -583,12 +579,12 @@
     return project(p, E);
   }
 
-  // Unit vector from a planet to the sun, in the sprites' directions. Planets
-  // on the near side of the sun show us more of their night side (toned down,
-  // so they stay visible).
+  // Unit vector from a planet to the sun, in the sprites' directions, moved
+  // towards us: planets on the near side of the sun would otherwise show us
+  // little but their night side.
   function lightAt(pos) {
     var r = Math.sqrt(pos.right * pos.right + pos.far * pos.far) || 1;
-    var x = -pos.right / r, y = -pos.far / r * tilt, z = pos.far / r * cosPitch * 0.55 + 0.1;
+    var x = -pos.right / r, y = -pos.far / r * tilt, z = pos.far / r * cosPitch * 0.5 + 0.35;
     var l = Math.sqrt(x * x + y * y + z * z);
     return [x / l, y / l, z / l];
   }
@@ -805,7 +801,7 @@
   }
 
   function drawAsteroids(t) {
-    ctx.fillStyle = 'rgb(' + TINTS[3] + ')';
+    ctx.fillStyle = 'rgb(' + ROCK + ')';
     ASTEROIDS.slice(0, Math.round(unit * 4)).forEach(function (rock) { // fewer where the belt is small
       var a = unit * Math.sqrt(rock.au), angle = rock.phase + rock.speed * t + yaw;
       ctx.globalAlpha = rock.alpha;
@@ -848,16 +844,16 @@
   function buildCorona() {
     var half = Math.ceil(125 * scale), w = half * 2, sun = SUN.size * scale;
     corona = makeCanvas(w, w);
-    var g = corona.getContext('2d'), image = g.createImageData(w, w);
+    var g = corona.getContext('2d'), image = g.createImageData(w, w), color = channels(CORONA);
     for (var j = 0, k = 0; j < w; j++) {
       for (var i = 0; i < w; i++, k += 4) {
         var x = i + 0.5 - half, y = j + 0.5 - half, d = Math.sqrt(x * x + y * y);
         var away = Math.max(0, d / sun - 1);
         var streamer = fbm(x / d * 2.2 + 5, y / d * 2.2 + 5, away * 0.25, 3);
         var glow = 0.9 * Math.exp(-away * 1.9) + 0.75 * Math.exp(-away * 0.62) * (0.75 + 0.5 * smooth(0.2, 0.8, streamer));
-        image.data[k] = 228 + 20 * Math.exp(-away * 2);
-        image.data[k + 1] = 179 + 30 * Math.exp(-away * 2);
-        image.data[k + 2] = 99 + 40 * Math.exp(-away * 2);
+        image.data[k] = color[0] + 20 * Math.exp(-away * 2);
+        image.data[k + 1] = color[1] + 30 * Math.exp(-away * 2);
+        image.data[k + 2] = color[2] + 40 * Math.exp(-away * 2);
         image.data[k + 3] = 255 * Math.min(1, GLOW * glow * (1 - smooth(0.35, 1, d / half))) + Math.random() - 0.5; // dithered
       }
     }
