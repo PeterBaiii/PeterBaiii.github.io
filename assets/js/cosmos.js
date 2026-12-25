@@ -823,8 +823,7 @@
       if (front !== cos * u[2] + sin * v[2] > 0) return;
       var x = cos * u[0] + sin * v[0], y = -cos * u[1] - sin * v[1];
       // Fade out while crossing the planet's name.
-      var name = Math.abs(x) < p.size * scale ? 0 : x > 0 ? p.nameRight : p.nameLeft;
-      ctx.globalAlpha = 1 - (name || 0) * (1 - smooth(5, 10, Math.abs(y)));
+      ctx.globalAlpha = x > p.size * scale ? smooth(5, 10, Math.abs(y)) : 1;
       ctx.fillStyle = moon.color;
       ctx.beginPath();
       ctx.arc(pos.x + x, pos.y + y, moon.size * scale, 0, TAU);
@@ -840,52 +839,30 @@
     drawMoons(p, pos, t, true);
   }
 
-  // The names go on top of everything, so that none is hidden by the sun or a
-  // planet one moment and jumps out the next. Instead each fades away as it
-  // gets close to another body, to the name of a bigger planet or to the edge
-  // of the screen, and fades in on the other side of its planet if there is
-  // room.
+  // The names go on top of everything. One that would lie over the sun, or over
+  // a bigger planet or its name, fades out until it is clear again.
   var BY_SIZE = PLANETS.slice().sort(function (a, b) { return b.size - a.size; });
-  function placeNames(placed) {
-    var bodies = placed.map(function (o) {
-      return { p: o.p, x: o.pos.x, y: o.pos.y, r: o.p.size * scale * (o.p.ring ? 1.6 : 1) };
-    });
-    bodies.push({ p: SUN, x: sunX, y: sunY, r: SUN.size * scale });
-    var names = [];
-    ctx.font = 'italic 11px Georgia, serif';
-    BY_SIZE.forEach(function (p) {
-      var own = bodies.filter(function (b) { return b.p === p; })[0];
-      var w = p.nameWidth = p.nameWidth || ctx.measureText(p.name).width;
-      var away = p.size * scale * (p.ring ? 2.1 : 1) + 6, y = own.y;
-      function room(x) {
-        var free = smooth(0, 14, Math.min(x, width - x - w));
-        bodies.forEach(function (b) {
-          if (b === own) return;
-          var dx = Math.max(0, x - b.x, b.x - x - w), dy = Math.max(0, Math.abs(b.y - y) - 5);
-          free *= smooth(0, 14, Math.sqrt(dx * dx + dy * dy) - b.r);
-        });
-        names.forEach(function (n) {
-          var gap = Math.max(x - n.x - n.w, n.x - x - w, Math.abs(n.y - y) - 11);
-          free *= 1 - n.seen * (1 - smooth(0, 10, gap));
-        });
-        return free;
-      }
-      var right = own.x + away, left = own.x - away - w;
-      var free = room(right); // one side is gone before the other appears
-      p.nameRight = smooth(0.5, 1, free);
-      p.nameLeft = smooth(0.5, 1, 1 - free) * room(left);
-      names.push({ p: p, x: right, y: y, w: w, seen: p.nameRight }, { p: p, x: left, y: y, w: w, seen: p.nameLeft });
-    });
-    return names;
-  }
-
-  function drawNames(names) {
+  var NAME_FADE = 0.4; // seconds
+  var namesDrawn = 0;
+  function drawNames(placed, t) {
+    var step = reduceMotion ? 1 : Math.abs(t - namesDrawn) / NAME_FADE;
+    var taken = [{ left: sunX, right: sunX, y: sunY, r: SUN.size * scale }];
+    namesDrawn = t;
     ctx.font = 'italic 11px Georgia, serif';
     ctx.fillStyle = LABEL;
-    names.forEach(function (n) {
-      if (n.seen < 0.01) return;
-      ctx.globalAlpha = n.seen;
-      ctx.fillText(n.p.name, n.x, n.y + 4);
+    BY_SIZE.forEach(function (p) {
+      var pos = placed.filter(function (o) { return o.p === p; })[0].pos, size = p.size * scale;
+      var x = pos.x + (p.ring ? size * 2.1 : size) + 6;
+      var name = { left: x + 5, right: x + ctx.measureText(p.name).width - 5, y: pos.y, r: 5 };
+      var covers = taken.some(function (b) {
+        var dx = Math.max(0, name.left - b.right, b.left - name.right), dy = name.y - b.y, r = name.r + b.r;
+        return dx * dx + dy * dy < r * r;
+      });
+      taken.push({ left: pos.x, right: pos.x, y: pos.y, r: size });
+      if (!covers) taken.push(name);
+      p.nameSeen = Math.max(0, Math.min(1, (p.nameSeen || 0) + (covers ? -step : step)));
+      ctx.globalAlpha = p.nameSeen;
+      ctx.fillText(p.name, x, pos.y + 4);
     });
     ctx.globalAlpha = 1;
   }
@@ -939,12 +916,11 @@
       return { p: p, pos: pos, depth: pos.far * cosPitch };
     });
     placed.sort(function (a, b) { return b.depth - a.depth; });
-    var names = placeNames(placed); // first, as the moons make way for them
     placed.forEach(function (o) { if (o.depth > 0) drawPlanet(o.p, o.pos, t); });
     renderSprite(SUN, t, null);
     drawSprite(SUN, sunX, sunY);
     placed.forEach(function (o) { if (o.depth <= 0) drawPlanet(o.p, o.pos, t); });
-    drawNames(names);
+    drawNames(placed, t);
   }
 
   // Wall-clock time keeps the planets where they were across page loads.
